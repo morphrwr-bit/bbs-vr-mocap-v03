@@ -334,7 +334,7 @@ public final class VrRecorder
     private static Vec3d constrainHand(ClientPlayerEntity player, VrSample sample, Vec3d hand, boolean left)
     {
         if (hand == null) return null;
-        Vec3d shoulder = shoulder(sample, left, yawRotation(sample.bodyYaw));
+        Vec3d shoulder = shoulder(sample, left, yawRotation((float) sample.bodyYaw));
         Vec3d delta = hand.subtract(shoulder);
         double length = delta.length();
         if (length > MAX_ARM_REACH)
