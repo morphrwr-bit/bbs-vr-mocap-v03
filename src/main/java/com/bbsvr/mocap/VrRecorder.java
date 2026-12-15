@@ -383,6 +383,8 @@ public final class VrRecorder
         final Vec3d anchorHeadLocal = new Vec3d(anchorHeadLocalVector.x, anchorHeadLocalVector.y,
             anchorHeadLocalVector.z);
 
+        final int[] writableTargets = {0};
+
         BaseValue.edit(target.properties, (properties) ->
         {
             KeyframeChannel transform = properties.getOrCreate(root, TrackId.property("", TRANSFORM_PROPERTY));
@@ -413,6 +415,12 @@ public final class VrRecorder
             boolean rightArmIK = supportsTargetValue(rightArmIk) && supportsTargetValue(rightArmPole);
             boolean leftLegIK = supportsTargetValue(leftLegIk) && supportsTargetValue(leftLegPole);
             boolean rightLegIK = supportsTargetValue(rightLegIk) && supportsTargetValue(rightLegPole);
+
+            writableTargets[0] = 0;
+            if (leftArmIK) writableTargets[0] += 2;
+            if (rightArmIK) writableTargets[0] += 2;
+            if (leftLegIK) writableTargets[0] += 2;
+            if (rightLegIK) writableTargets[0] += 2;
 
             Quaternionf previousRootRotation = null;
             Pose previousPose = null;
@@ -500,16 +508,11 @@ public final class VrRecorder
             return "Blocky cube rig: 6 rigid body parts in Pose; root travel/heading in Transform.";
         }
 
-        int writableTargets = 0;
-        if (leftArmIK) writableTargets += 2;
-        if (rightArmIK) writableTargets += 2;
-        if (leftLegIK) writableTargets += 2;
-        if (rightLegIK) writableTargets += 2;
-        if (writableTargets == 0)
+        if (writableTargets[0] == 0)
         {
             return "Articulated FK pose written; no writable BBS IK target/pole channels. Check this BBS build and rig controller names. FK keys remain as fallback.";
         }
-        return "Articulated FK pose + " + writableTargets
+        return "Articulated FK pose + " + writableTargets[0]
             + " BBS IK/pole channels written. This confirms track channels, not a matching solver chain; FK keys remain as fallback.";
     }
 
