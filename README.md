@@ -9,10 +9,8 @@ What it records into the selected replay:
 - legs: procedural models walk by themselves; other models get a simple walking swing.
 
 Settings (in the replay panel, saved to `config/bbsvrmocap.properties`):
-- **Match avatar to my height**: the take measures your standing eye height and your arm reach, scales the avatar to your height and uses your real reach for elbow bends. Stand upright for the first seconds of a take.
-- **Mojang style: floating limbs**: head and arms detach a few pixels from the body and drift toward the controllers.
-
-The avatar's feet are snapped to the real ground under the player.
+- **Keep feet on the ground** (default on): the avatar's feet are placed on the real ground under the player, even if the player hovers/flies. The take's end message shows the "ground fix" in metres.
+- **Mojang style: floating arms** (default off): arms sit a few tenths of a pixel off the body, slightly back. The head never detaches.
 
 Limits: no crouching, no hand/finger rotation, torso stays upright (3-point tracking cannot know more).
 

@@ -12,14 +12,14 @@ import java.util.Properties;
 /** Addon settings, saved to config/bbsvrmocap.properties. */
 public final class VrSettings
 {
-    /** Mojang-style floating limbs: head and arms slightly detached from the body. */
+    /** Mojang-style floating arms: they drift slightly off the body. The head never detaches. */
     public static boolean detachedLimbs = false;
 
-    /** Scale the avatar to the player's real standing height. */
-    public static boolean matchHeight = true;
+    /** Put the avatar's feet on the real ground below the player (even if the player is flying/hovering). */
+    public static boolean keepOnGround = true;
 
-    /** How far the limbs may drift away from the body, in model pixels. */
-    public static float gapPixels = 1.5F;
+    /** How far the arms may drift, in model pixels. */
+    public static float gapPixels = 1.0F;
 
     private static boolean loaded;
 
@@ -54,15 +54,15 @@ public final class VrSettings
             properties.load(in);
 
             detachedLimbs = Boolean.parseBoolean(properties.getProperty("detachedLimbs", "false"));
-            matchHeight = Boolean.parseBoolean(properties.getProperty("matchHeight", "true"));
+            keepOnGround = Boolean.parseBoolean(properties.getProperty("keepOnGround", "true"));
 
             try
             {
-                gapPixels = Math.max(0F, Math.min(4F, Float.parseFloat(properties.getProperty("gapPixels", "1.5"))));
+                gapPixels = Math.max(0F, Math.min(4F, Float.parseFloat(properties.getProperty("armGapPixels", "1.0"))));
             }
             catch (NumberFormatException ignored)
             {
-                gapPixels = 1.5F;
+                gapPixels = 1.0F;
             }
         }
         catch (IOException | RuntimeException ignored)
@@ -76,8 +76,8 @@ public final class VrSettings
         Properties properties = new Properties();
 
         properties.setProperty("detachedLimbs", Boolean.toString(detachedLimbs));
-        properties.setProperty("matchHeight", Boolean.toString(matchHeight));
-        properties.setProperty("gapPixels", Float.toString(gapPixels));
+        properties.setProperty("keepOnGround", Boolean.toString(keepOnGround));
+        properties.setProperty("armGapPixels", Float.toString(gapPixels));
 
         try (OutputStream out = Files.newOutputStream(file()))
         {

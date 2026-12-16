@@ -27,14 +27,14 @@ public class VrMocapClient implements BBSAddonMod
     {
         VrSettings.load();
 
-        UIToggle detached = new UIToggle(IKey.raw("Mojang style: floating limbs"), VrSettings.detachedLimbs, (t) ->
+        UIToggle detached = new UIToggle(IKey.raw("Mojang style: floating arms"), VrSettings.detachedLimbs, (t) ->
         {
             VrSettings.detachedLimbs = t.getValue();
             VrSettings.save();
         });
-        UIToggle height = new UIToggle(IKey.raw("Match avatar to my height"), VrSettings.matchHeight, (t) ->
+        UIToggle ground = new UIToggle(IKey.raw("Keep feet on the ground"), VrSettings.keepOnGround, (t) ->
         {
-            VrSettings.matchHeight = t.getValue();
+            VrSettings.keepOnGround = t.getValue();
             VrSettings.save();
         });
         UIButton arm = new UIButton(IKey.raw("VR mocap: arm (then press F8 in VR)"), (b) ->
@@ -47,6 +47,6 @@ public class VrMocapClient implements BBSAddonMod
             }
         });
 
-        return UI.column(5, 0, 20, arm, height, detached);
+        return UI.column(5, 0, 20, arm, ground, detached);
     }
 }

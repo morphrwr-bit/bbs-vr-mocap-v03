@@ -46,6 +46,8 @@ public final class VrRecorder
     private static boolean recording;
     private static long startNanos;
     private static long lastSampleNanos;
+    private static double groundFixSum;
+    private static int groundFixCount;
     private static final List<VrSample> samples = new ArrayList<>();
 
     private VrRecorder()
@@ -112,6 +114,8 @@ public final class VrRecorder
         }
 
         samples.clear();
+        groundFixSum = 0D;
+        groundFixCount = 0;
         startNanos = System.nanoTime();
         lastSampleNanos = 0L;
         recording = true;
@@ -211,25 +215,27 @@ public final class VrRecorder
         }
 
         double feet = client.player.getLerpedPos(client.getTickDelta()).y;
+        double floor = feet;
 
-        s.onGround = client.player.isOnGround();
-
-        if (s.onGround)
+        if (VrSettings.keepOnGround)
         {
-            /* Snap to the real ground under the player so the avatar's feet really touch it. */
+            /* Look straight down for the real ground, so the avatar's feet touch it even while hovering/flying. */
             Vec3d from = new Vec3d(frame.head().x, feet + 0.6D, frame.head().z);
-            Vec3d to = new Vec3d(frame.head().x, feet - 1.2D, frame.head().z);
+            Vec3d to = new Vec3d(frame.head().x, feet - 8D, frame.head().z);
             BlockHitResult hit = client.world.raycast(new RaycastContext(
                 from, to, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, client.player
             ));
 
-            if (hit.getType() == HitResult.Type.BLOCK && Math.abs(hit.getPos().y - feet) < 0.9D)
+            if (hit.getType() == HitResult.Type.BLOCK)
             {
-                feet = hit.getPos().y;
+                floor = hit.getPos().y;
             }
         }
 
-        s.feetY = feet;
+        groundFixSum += feet - floor;
+        groundFixCount++;
+        s.onGround = VrSettings.keepOnGround || client.player.isOnGround();
+        s.feetY = floor;
         samples.add(s);
     }
 
@@ -254,7 +260,6 @@ public final class VrRecorder
         options.legSwing = !procedural;
         options.detachedLimbs = VrSettings.detachedLimbs;
         options.gapPixels = VrSettings.gapPixels;
-        options.matchHeight = VrSettings.matchHeight;
 
         final VrSolver.Output output = VrSolver.solve(data, options);
         final List<VrSolver.Result> results = output.frames;
@@ -269,21 +274,6 @@ public final class VrRecorder
             }
 
             Pose basePose = modelForm.pose.get();
-
-            if (Math.abs(output.avatarScale - 1F) > 0.005F)
-            {
-                /* Scale the avatar to the player's real height; scaling is around the feet. */
-                KeyframeChannel transform = properties.getOrCreate(root, TrackId.property("", "transform"));
-
-                if (transform != null)
-                {
-                    Transform scaled = new Transform();
-
-                    scaled.scale.set(output.avatarScale, output.avatarScale, output.avatarScale);
-                    transform.insert(results.get(0).tick, scaled);
-                    transform.insert(results.get(results.size() - 1).tick, scaled.copy());
-                }
-            }
 
             for (VrSolver.Result result : results)
             {
@@ -339,8 +329,10 @@ public final class VrRecorder
             /* The editor refreshes its channel list when reopened. */
         }
 
-        return String.format("height %.2f m, scale %.2f, reach %.2f m | %s%s", output.eyeHeight, output.avatarScale,
-            output.armReach, elbows ? "elbows" : "straight arms", options.detachedLimbs ? " | floating limbs" : "");
+        double groundFix = groundFixCount == 0 ? 0D : groundFixSum / groundFixCount;
+
+        return String.format("eye %.2f m, reach %.2f m, ground fix %.2f m | %s%s", output.eyeHeight, output.armReach,
+            groundFix, elbows ? "elbows" : "straight arms", options.detachedLimbs ? " | floating arms" : "");
     }
 
     /**

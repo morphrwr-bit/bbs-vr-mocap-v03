@@ -33,9 +33,7 @@ public final class VrSolver
         /** Mojang-style floating limbs: head and arms are slightly detached from the body. */
         public boolean detachedLimbs;
         /** Size of that detachment, in model pixels. */
-        public float gapPixels = 1.5F;
-        /** Scale the whole avatar to the player's real standing eye height. */
-        public boolean matchHeight = true;
+        public float gapPixels = 1.0F;
     }
 
     /** Everything solved for a take, plus what was measured from the player. */
@@ -44,8 +42,6 @@ public final class VrSolver
         public final List<Result> frames = new ArrayList<>();
         /** Standing eye height above the floor, in blocks. */
         public double eyeHeight = 1.62D;
-        /** Uniform avatar scale to write (1 when height matching is off). */
-        public float avatarScale = 1F;
         /** Measured shoulder-to-controller reach, in blocks. */
         public float armReach = VrMath.ARM_REACH;
     }
@@ -91,9 +87,9 @@ public final class VrSolver
 
         output.eyeHeight = Math.max(0.8D, Math.min(2.4D, percentile(heights, 0.9D)));
 
-        float bodyScale = (float) (output.eyeHeight / 1.62D);
+        /* Only used to place the estimated shoulders; kept close to 1 so a bad measurement cannot hurt much. */
+        float bodyScale = (float) Math.max(0.8D, Math.min(1.2D, output.eyeHeight / 1.62D));
 
-        output.avatarScale = options.matchHeight ? Math.max(0.6F, Math.min(1.5F, bodyScale)) : 1F;
         output.armReach = measureReach(samples, bodyScale);
 
         Vector3f[] leftHands = smoothHands(samples, true);
@@ -223,10 +219,6 @@ public final class VrSolver
             solveArm(r, previous, head, leftHands[i], true, bodyYaw, bodyScale, output.armReach, options);
             solveArm(r, previous, head, rightHands[i], false, bodyYaw, bodyScale, output.armReach, options);
 
-            if (options.detachedLimbs)
-            {
-                r.translations.put("head", VrMath.poseTranslate(new Vector3f(0F, options.gapPixels / 16F, 0F)));
-            }
 
             if (legSwing)
             {
@@ -262,11 +254,11 @@ public final class VrSolver
 
         if (options.detachedLimbs)
         {
-            /* Hands drift out toward the controllers and away from the body, but only by a few pixels. */
+            /* Arms drift a hair toward the controllers and slightly back; never sideways, never the head. */
             float ratio = Math.max(0F, Math.min(1F, toHand.length() / armReach));
-            Vector3f shift = new Vector3f(toHand).normalize().mul(options.gapPixels * 1.5F * ratio / 16F);
+            Vector3f shift = new Vector3f(toHand).normalize().mul(options.gapPixels * 0.3F * ratio / 16F);
 
-            shift.x += (left ? -1F : 1F) * options.gapPixels * 0.8F / 16F;
+            shift.z += options.gapPixels * 0.8F / 16F;
             r.translations.put(side + "_arm", VrMath.poseTranslate(shift));
         }
 
