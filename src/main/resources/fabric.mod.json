@@ -3,7 +3,7 @@
 	"id": "bbsvrmocap",
 	"version": "${version}",
 	"name": "BBS VR Mocap",
-	"description": "Two distinct VR capture profiles for rigid cube rigs and articulated BBS IK rigs.",
+	"description": "Head + two controllers VR motion capture for BBS: head rotation, arms aimed at the controllers, walking and turning.",
 	"license": "MIT",
 	"environment": "client",
 	"entrypoints": {

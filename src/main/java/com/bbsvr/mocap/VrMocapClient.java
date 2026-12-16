@@ -24,19 +24,16 @@ public class VrMocapClient implements BBSAddonMod
 
     private static UIElement createControls(UIFilmPanel panel, Supplier<Replay> replay)
     {
-        UIButton blocky = new UIButton(IKey.raw("PROFILE 1: Blocky / rigid cubes"), (b) ->
-            VrRecorder.setStyle(VrRecorder.Style.BLOCKY));
-        UIButton articulated = new UIButton(IKey.raw("PROFILE 2: Articulated / joints + BBS IK"), (b) ->
-            VrRecorder.setStyle(VrRecorder.Style.ARTICULATED));
-        UIButton arm = new UIButton(IKey.raw("Arm capture (then press F8)"), (b) ->
+        UIButton arm = new UIButton(IKey.raw("VR mocap: arm (then press F8 in VR)"), (b) ->
         {
             Replay current = replay.get();
+
             if (current != null)
             {
                 VrRecorder.arm(panel, current);
             }
         });
 
-        return UI.column(5, 0, 20, blocky, articulated, arm);
+        return UI.column(5, 0, 20, arm);
     }
 }
