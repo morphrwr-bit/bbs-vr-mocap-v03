@@ -12,8 +12,12 @@ import mchorse.bbs_mod.utils.pose.PoseTransform;
 import mchorse.bbs_mod.utils.pose.Transform;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.Text;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.RaycastContext;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -206,8 +210,26 @@ public final class VrRecorder
             s.rz = right.z;
         }
 
-        s.feetY = client.player.getLerpedPos(client.getTickDelta()).y;
+        double feet = client.player.getLerpedPos(client.getTickDelta()).y;
+
         s.onGround = client.player.isOnGround();
+
+        if (s.onGround)
+        {
+            /* Snap to the real ground under the player so the avatar's feet really touch it. */
+            Vec3d from = new Vec3d(frame.head().x, feet + 0.6D, frame.head().z);
+            Vec3d to = new Vec3d(frame.head().x, feet - 1.2D, frame.head().z);
+            BlockHitResult hit = client.world.raycast(new RaycastContext(
+                from, to, RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, client.player
+            ));
+
+            if (hit.getType() == HitResult.Type.BLOCK && Math.abs(hit.getPos().y - feet) < 0.9D)
+            {
+                feet = hit.getPos().y;
+            }
+        }
+
+        s.feetY = feet;
         samples.add(s);
     }
 
@@ -225,7 +247,17 @@ public final class VrRecorder
         boolean[] info = inspectModel(modelForm);
         final boolean elbows = info[0];
         final boolean procedural = info[1];
-        final List<VrSolver.Result> results = VrSolver.solve(data, elbows, !procedural);
+
+        VrSolver.Options options = new VrSolver.Options();
+
+        options.elbows = elbows;
+        options.legSwing = !procedural;
+        options.detachedLimbs = VrSettings.detachedLimbs;
+        options.gapPixels = VrSettings.gapPixels;
+        options.matchHeight = VrSettings.matchHeight;
+
+        final VrSolver.Output output = VrSolver.solve(data, options);
+        final List<VrSolver.Result> results = output.frames;
 
         BaseValue.edit(target.properties, (properties) ->
         {
@@ -237,6 +269,21 @@ public final class VrRecorder
             }
 
             Pose basePose = modelForm.pose.get();
+
+            if (Math.abs(output.avatarScale - 1F) > 0.005F)
+            {
+                /* Scale the avatar to the player's real height; scaling is around the feet. */
+                KeyframeChannel transform = properties.getOrCreate(root, TrackId.property("", "transform"));
+
+                if (transform != null)
+                {
+                    Transform scaled = new Transform();
+
+                    scaled.scale.set(output.avatarScale, output.avatarScale, output.avatarScale);
+                    transform.insert(results.get(0).tick, scaled);
+                    transform.insert(results.get(results.size() - 1).tick, scaled.copy());
+                }
+            }
 
             for (VrSolver.Result result : results)
             {
@@ -250,6 +297,11 @@ public final class VrRecorder
                     bone.quat.set(entry.getValue());
                     /* fix = 1 resets the bone to its rest pose first, overriding procedural animation. */
                     bone.fix = 1F;
+                }
+
+                for (Map.Entry<String, Vector3f> entry : result.translations.entrySet())
+                {
+                    bodyPose.getOrCreate(entry.getKey()).translate.set(entry.getValue());
                 }
 
                 pose.insert(result.tick, bodyPose);
@@ -287,7 +339,8 @@ public final class VrRecorder
             /* The editor refreshes its channel list when reopened. */
         }
 
-        return (elbows ? "arms with elbows" : "straight arms") + (procedural ? ", procedural legs" : ", legs animated by addon");
+        return String.format("height %.2f m, scale %.2f, reach %.2f m | %s%s", output.eyeHeight, output.avatarScale,
+            output.armReach, elbows ? "elbows" : "straight arms", options.detachedLimbs ? " | floating limbs" : "");
     }
 
     /**

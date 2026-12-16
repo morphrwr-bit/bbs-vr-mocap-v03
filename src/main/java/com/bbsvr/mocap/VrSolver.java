@@ -23,6 +23,33 @@ public final class VrSolver
     private VrSolver()
     {}
 
+    /** User settings that change how the take is solved. */
+    public static final class Options
+    {
+        /** The model has left_elbow/right_elbow bones. */
+        public boolean elbows;
+        /** Animate the legs ourselves (the model has no procedural walk animation). */
+        public boolean legSwing;
+        /** Mojang-style floating limbs: head and arms are slightly detached from the body. */
+        public boolean detachedLimbs;
+        /** Size of that detachment, in model pixels. */
+        public float gapPixels = 1.5F;
+        /** Scale the whole avatar to the player's real standing eye height. */
+        public boolean matchHeight = true;
+    }
+
+    /** Everything solved for a take, plus what was measured from the player. */
+    public static final class Output
+    {
+        public final List<Result> frames = new ArrayList<>();
+        /** Standing eye height above the floor, in blocks. */
+        public double eyeHeight = 1.62D;
+        /** Uniform avatar scale to write (1 when height matching is off). */
+        public float avatarScale = 1F;
+        /** Measured shoulder-to-controller reach, in blocks. */
+        public float armReach = VrMath.ARM_REACH;
+    }
+
     /** One solved moment. */
     public static final class Result
     {
@@ -35,21 +62,39 @@ public final class VrSolver
 
         /** Bone name -> rotation in the BBS model frame. */
         public final Map<String, Quaternionf> bones = new LinkedHashMap<>();
+
+        /** Bone name -> pose translate in model pixels (only filled for detached-limb style). */
+        public final Map<String, Vector3f> translations = new LinkedHashMap<>();
     }
 
-    /**
-     * @param elbows   the model has {@code left_elbow}/{@code right_elbow} bones (bends rigs)
-     * @param legSwing animate the legs ourselves (the model has no procedural walk animation)
-     */
-    public static List<Result> solve(List<VrSample> samples, boolean elbows, boolean legSwing)
+    public static Output solve(List<VrSample> samples, Options options)
     {
         int n = samples.size();
-        List<Result> results = new ArrayList<>(n);
+        Output output = new Output();
+        List<Result> results = output.frames;
 
         if (n == 0)
         {
-            return results;
+            return output;
         }
+
+        boolean elbows = options.elbows;
+        boolean legSwing = options.legSwing;
+
+        /* Measure the player: standing eye height and arm reach come straight from the take. */
+        double[] heights = new double[n];
+
+        for (int i = 0; i < n; i++)
+        {
+            heights[i] = samples.get(i).hy - samples.get(i).feetY;
+        }
+
+        output.eyeHeight = Math.max(0.8D, Math.min(2.4D, percentile(heights, 0.9D)));
+
+        float bodyScale = (float) (output.eyeHeight / 1.62D);
+
+        output.avatarScale = options.matchHeight ? Math.max(0.6F, Math.min(1.5F, bodyScale)) : 1F;
+        output.armReach = measureReach(samples, bodyScale);
 
         Vector3f[] leftHands = smoothHands(samples, true);
         Vector3f[] rightHands = smoothHands(samples, false);
@@ -175,8 +220,13 @@ public final class VrSolver
 
             Vector3f head = new Vector3f((float) s.hx, (float) s.hy, (float) s.hz);
 
-            solveArm(r, previous, head, leftHands[i], true, bodyYaw, elbows);
-            solveArm(r, previous, head, rightHands[i], false, bodyYaw, elbows);
+            solveArm(r, previous, head, leftHands[i], true, bodyYaw, bodyScale, output.armReach, options);
+            solveArm(r, previous, head, rightHands[i], false, bodyYaw, bodyScale, output.armReach, options);
+
+            if (options.detachedLimbs)
+            {
+                r.translations.put("head", VrMath.poseTranslate(new Vector3f(0F, options.gapPixels / 16F, 0F)));
+            }
 
             if (legSwing)
             {
@@ -194,30 +244,40 @@ public final class VrSolver
             results.add(r);
         }
 
-        return results;
+        return output;
     }
 
     private static void solveArm(Result r, Map<String, Quaternionf> previous, Vector3f head, Vector3f hand,
-                                 boolean left, double bodyYaw, boolean elbows)
+                                 boolean left, double bodyYaw, float bodyScale, float armReach, Options options)
     {
+        boolean elbows = options.elbows;
         if (hand == null)
         {
             return;
         }
 
         String side = left ? "left" : "right";
-        Vector3f shoulder = VrMath.shoulder(head, left, bodyYaw);
+        Vector3f shoulder = VrMath.shoulder(head, left, bodyYaw, bodyScale);
+        Vector3f toHand = VrMath.worldToModel(new Vector3f(hand).sub(shoulder), bodyYaw);
+
+        if (options.detachedLimbs)
+        {
+            /* Hands drift out toward the controllers and away from the body, but only by a few pixels. */
+            float ratio = Math.max(0F, Math.min(1F, toHand.length() / armReach));
+            Vector3f shift = new Vector3f(toHand).normalize().mul(options.gapPixels * 1.5F * ratio / 16F);
+
+            shift.x += (left ? -1F : 1F) * options.gapPixels * 0.8F / 16F;
+            r.translations.put(side + "_arm", VrMath.poseTranslate(shift));
+        }
 
         if (!elbows)
         {
-            Vector3f direction = VrMath.worldToModel(new Vector3f(hand).sub(shoulder), bodyYaw);
-
-            put(r, previous, side + "_arm", VrMath.aimDown(direction));
+            put(r, previous, side + "_arm", VrMath.aimDown(toHand));
 
             return;
         }
 
-        Vector3f elbow = VrMath.elbow(shoulder, hand, left, bodyYaw);
+        Vector3f elbow = VrMath.elbow(shoulder, hand, left, bodyYaw, armReach);
         Quaternionf upper = VrMath.aimDown(VrMath.worldToModel(new Vector3f(elbow).sub(shoulder), bodyYaw));
         Vector3f lowerDirection = VrMath.worldToModel(new Vector3f(hand).sub(elbow), bodyYaw);
 
@@ -241,6 +301,48 @@ public final class VrSolver
 
         previous.put(bone, new Quaternionf(q));
         r.bones.put(bone, q);
+    }
+
+    private static double percentile(double[] values, double fraction)
+    {
+        double[] sorted = values.clone();
+
+        java.util.Arrays.sort(sorted);
+
+        return sorted[(int) Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * fraction)))];
+    }
+
+    /** Arm reach = how far the controllers get from the estimated shoulders; clamped to a human range. */
+    private static float measureReach(List<VrSample> samples, float bodyScale)
+    {
+        List<Double> distances = new ArrayList<>();
+
+        for (VrSample s : samples)
+        {
+            Vector3f head = new Vector3f((float) s.hx, (float) s.hy, (float) s.hz);
+            double yaw = VrMath.yawOf(s.fx, s.fz);
+
+            if (s.hasLeft)
+            {
+                distances.add((double) new Vector3f((float) s.lx, (float) s.ly, (float) s.lz)
+                    .distance(VrMath.shoulder(head, true, yaw, bodyScale)));
+            }
+
+            if (s.hasRight)
+            {
+                distances.add((double) new Vector3f((float) s.rx, (float) s.ry, (float) s.rz)
+                    .distance(VrMath.shoulder(head, false, yaw, bodyScale)));
+            }
+        }
+
+        if (distances.size() < 10)
+        {
+            return VrMath.ARM_REACH * bodyScale;
+        }
+
+        double[] values = distances.stream().mapToDouble(Double::doubleValue).toArray();
+
+        return (float) Math.max(0.5D, Math.min(0.85D, percentile(values, 0.97D)));
     }
 
     private static Vector3f[] smoothHands(List<VrSample> samples, boolean left)

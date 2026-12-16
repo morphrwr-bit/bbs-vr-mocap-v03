@@ -18,7 +18,7 @@ import org.joml.Vector3f;
  */
 public final class VrMath
 {
-    /** Reach of a human arm from shoulder to controller, in blocks (metres). */
+    /** Default reach of a human arm from shoulder to controller, in blocks (metres); the solver measures the real one. */
     public static final float ARM_REACH = 0.66F;
 
     private VrMath()
@@ -133,9 +133,9 @@ public final class VrMath
     }
 
     /** Shoulder position (world) estimated from the headset: below the head, to the side of the body. */
-    public static Vector3f shoulder(Vector3f head, boolean left, double bodyYawDegrees)
+    public static Vector3f shoulder(Vector3f head, boolean left, double bodyYawDegrees, float bodyScale)
     {
-        Vector3f offset = new Vector3f(left ? 0.19F : -0.19F, -0.24F, -0.02F);
+        Vector3f offset = new Vector3f(left ? 0.19F : -0.19F, -0.24F, -0.02F).mul(bodyScale);
 
         entityRotation(bodyYawDegrees).transform(offset);
 
@@ -143,7 +143,7 @@ public final class VrMath
     }
 
     /** Natural elbow position (world) for a shoulder->hand pair: bent outward/down/back. */
-    public static Vector3f elbow(Vector3f shoulder, Vector3f hand, boolean left, double bodyYawDegrees)
+    public static Vector3f elbow(Vector3f shoulder, Vector3f hand, boolean left, double bodyYawDegrees, float armReach)
     {
         Vector3f span = new Vector3f(hand).sub(shoulder);
         float distance = span.length();
@@ -154,8 +154,8 @@ public final class VrMath
         }
 
         Vector3f axis = new Vector3f(span).div(distance);
-        float half = ARM_REACH * 0.5F;
-        float used = Math.min(distance, ARM_REACH * 0.995F);
+        float half = armReach * 0.5F;
+        float used = Math.min(distance, armReach * 0.995F);
         float height = (float) Math.sqrt(Math.max(0F, half * half - (used * 0.5F) * (used * 0.5F)));
 
         Vector3f pole = new Vector3f(left ? 0.35F : -0.35F, -1F, -0.45F).normalize();
@@ -173,5 +173,11 @@ public final class VrMath
         pole.normalize();
 
         return new Vector3f(shoulder).fma(used * 0.5F, axis).fma(height, pole);
+    }
+
+    /** A shift in the model frame (blocks) -> BBS pose translate (model pixels). BBS negates X for pose translations. */
+    public static Vector3f poseTranslate(Vector3f shiftBlocks)
+    {
+        return new Vector3f(-shiftBlocks.x * 16F, shiftBlocks.y * 16F, shiftBlocks.z * 16F);
     }
 }
